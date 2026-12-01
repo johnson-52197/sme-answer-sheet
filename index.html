@@ -1,0 +1,72 @@
+<!doctype html>
+<!--
+  spike_resume_progress.html
+  Question: when the SME opens the page again (another day, another phone), does it ask the Google Sheet web app what
+  they already answered and open at the first unanswered question?
+  Requires: the Web app URL from spike_sheet_store.gs, given as ?u=<url> (or pasted once; kept in this browser only),
+  and ?sme=<name> (default "test").
+  Environment: the TEST sheet. Side effects: one row per tap in that TEST sheet.
+  The question it is showing is also put on <body data-showing="...">, so a script can read it.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resume test</title>
+<style>
+  body { font: 22px/1.5 system-ui, sans-serif; margin: 0; padding: 20px; background: #fffdf7; color: #1a1a1a; }
+  button { display: block; width: 100%; font-size: 24px; padding: 18px; margin: 12px 0; border-radius: 12px;
+           border: 2px solid #33557a; background: #fff; }
+  #status { font-size: 20px; color: #444; min-height: 1.5em; }
+</style>
+</head>
+<body>
+  <div id="status">Loading your answers…</div>
+  <h1 id="title"></h1>
+  <div id="choices"></div>
+  <script>
+    const Q = [
+      { id: "R1", text: "Test question one?", choices: ["yes", "no"] },
+      { id: "R2", text: "Test question two?", choices: ["yes", "no"] },
+      { id: "R3", text: "Test question three?", choices: ["yes", "no"] },
+    ];
+    const params = new URLSearchParams(location.search);
+    const sme = params.get("sme") || "test";
+    let url = params.get("u") || "";
+    try { url = url || localStorage.getItem("sheet_url") || ""; if (url) localStorage.setItem("sheet_url", url); } catch (e) {}
+    const answered = new Set();
+    const status = document.getElementById("status");
+
+    function show() {
+      const q = Q.find(q => !answered.has(q.id));
+      document.body.dataset.showing = q ? q.id : "done";
+      document.getElementById("title").textContent = q ? q.text : "All done, thank you.";
+      const box = document.getElementById("choices"); box.innerHTML = "";
+      if (!q) return;
+      q.choices.forEach(c => {
+        const b = document.createElement("button"); b.textContent = c; b.dataset.choice = c;
+        b.onclick = async () => {
+          status.textContent = "Saving…";
+          await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" },
+                             body: JSON.stringify({ sme, question: q.id, choice: c, note: "from spike_resume_progress.html" }) });
+          answered.add(q.id); status.textContent = "Saved ✓"; show();
+        };
+        box.appendChild(b);
+      });
+    }
+
+    (async () => {
+      try {
+        const r = await fetch(url + "?sme=" + encodeURIComponent(sme));   // a plain GET: Google answers it cross-origin
+        const data = await r.json();
+        data.answers.forEach(a => answered.add(a.question));
+        status.textContent = answered.size ? `Welcome back: ${answered.size} answered so far.` : "";
+      } catch (err) {
+        status.textContent = "Could not load earlier answers: " + err;
+      }
+      show();
+      document.body.dataset.ready = "1";
+    })();
+  </script>
+</body>
+</html>
